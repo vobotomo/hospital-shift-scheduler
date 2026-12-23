@@ -1,0 +1,18 @@
+{
+  "PEN_GUINE_MODE": "ALL",
+  "mode_value": null,
+  "workers": 4,
+  "start_date": "2027-01-04",
+  "days": 2,
+  "shifts": [
+    { "name": "den", "doctors": 1 },
+    { "name": "noc", "doctors": 1 }
+  ],
+  "doctors": [
+    { "name": "Adam", "qualifications": [] },
+    { "name": "Barbora", "qualifications": [] }
+  ],
+  "rules": [
+    { "type": "max_shifts_per_day", "value": 1 }
+  ]
+}
