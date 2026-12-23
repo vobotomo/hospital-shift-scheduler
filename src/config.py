@@ -18,7 +18,3 @@ def med_load_config(path):
         raise ValueError("days and workers must be at least 1")
 
     return config
-
-
-if __name__ == "__main__":
-    print(med_load_config("config/vo1.json"))

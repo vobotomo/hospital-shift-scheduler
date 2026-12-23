@@ -13,6 +13,6 @@
     { "name": "Barbora", "qualifications": [] }
   ],
   "rules": [
-    { "type": "max_shifts_per_day", "value": 1 }
+  { "type": "max_shifts", "per": "day", "value": 1 }
   ]
 }

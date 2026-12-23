@@ -1,46 +1,70 @@
-from itertools import combinations
+import sys
+from collections import namedtuple
+from datetime import date, timedelta
+from itertools import combinations, islice
 
 from config import med_load_config
+from rules import WEEKDAYS, med_check_rule, med_is_allowed
+
+Slot = namedtuple("Slot", "day date weekday week shift count")
 
 
-def med_build_slots(config):
+def med_build_plan(config):
+    start = date.fromisoformat(config["start_date"])
     slots = []
     for day in range(config["days"]):
+        current = start + timedelta(days=day)
+        week = (day + start.weekday()) // 7 + 1
         for shift in config["shifts"]:
-            slots.append((day, shift["name"], shift["doctors"]))
-    return slots
+            count = shift["doctors"]
+            if current.weekday() >= 5:
+                count = shift.get("weekend_doctors", count)
+            slots.append(Slot(day, current.isoformat(), WEEKDAYS[current.weekday()],
+                              week, shift["name"], count))
 
-
-def med_is_allowed(config, schedule, day, team):
+    qualifications = {doctor["name"]: doctor["qualifications"] for doctor in config["doctors"]}
     for rule in config["rules"]:
-        if rule["type"] == "max_shifts_per_day":
-            for doctor in team:
-                worked = sum(1 for d, _, t in schedule if d == day and doctor in t)
-                if worked >= rule["value"]:
-                    return False
-        else:
-            raise ValueError(f"Unknown rule type: {rule['type']}")
-    return True
+        med_check_rule(rule, qualifications, [shift["name"] for shift in config["shifts"]])
+    return {"slots": slots, "qualifications": qualifications, "rules": config["rules"]}
 
 
-def med_find_schedules(config, slots, schedule):
-    if len(schedule) == len(slots):
+def med_find_schedules(plan, schedule):
+    if len(schedule) == len(plan["slots"]):
         yield list(schedule)
         return
 
-    day, shift, count = slots[len(schedule)]
-    names = [doctor["name"] for doctor in config["doctors"]]
-    for team in combinations(names, count):
-        if med_is_allowed(config, schedule, day, team):
-            schedule.append((day, shift, team))
-            yield from med_find_schedules(config, slots, schedule)
+    slot = plan["slots"][len(schedule)]
+    for team in combinations(plan["qualifications"], slot.count):
+        if med_is_allowed(plan, schedule, slot, team):
+            schedule.append((slot, team))
+            yield from med_find_schedules(plan, schedule)
             schedule.pop()
 
 
+def med_find_blocked_days(plan):
+    rules = [rule for rule in plan["rules"] if rule["type"] != "min_shifts"]
+    blocked = []
+    for day in sorted({slot.day for slot in plan["slots"]}):
+        slots = [slot for slot in plan["slots"] if slot.day == day]
+        day_plan = {**plan, "slots": slots, "rules": rules}
+        if next(med_find_schedules(day_plan, []), None) is None:
+            blocked.append(f"{slots[0].weekday} {slots[0].date}")
+    return blocked
+
+
 if __name__ == "__main__":
-    config = med_load_config("config/vo1.json")
-    found = 0
-    for result in med_find_schedules(config, med_build_slots(config), []):
-        found += 1
-        print(found, result)
-    print("Found:", found)
+    config = med_load_config(sys.argv[1])
+    plan = med_build_plan(config)
+    limit = config["mode_value"] if config["PEN_GUINE_MODE"] == "LIMIT" else None
+    blocked = med_find_blocked_days(plan)
+    if blocked:
+        print("No valid schedule, these days cannot be staffed:", ", ".join(blocked))
+    else:
+        found = 0
+        for result in islice(med_find_schedules(plan, []), limit):
+            found += 1
+            if found <= 3:
+                print(f"--- Schedule {found} ---")
+                for slot, team in result:
+                    print(slot.date, slot.weekday, slot.shift, ", ".join(team))
+        print("Found:", found)
