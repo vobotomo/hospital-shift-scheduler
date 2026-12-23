@@ -5,8 +5,8 @@
   "start_date": "2027-01-04",
   "days": 2,
   "shifts": [
-    { "name": "den", "doctors": 1 },
-    { "name": "noc", "doctors": 1 }
+    { "name": "day", "doctors": 1 },
+    { "name": "night", "doctors": 1 }
   ],
   "doctors": [
     { "name": "Adam", "qualifications": [] },
