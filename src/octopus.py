@@ -1,10 +1,8 @@
-import sys
 import time
 from multiprocessing import Array, Event, Process, Queue, Value
 from queue import Empty
 from threading import Thread
 
-from config import med_load_config
 from solver import med_build_plan, med_find_blocked_days, med_split_work
 from worker import PAUSED, RUNNING, STOPPED, _stethoscope_worker
 
@@ -12,8 +10,9 @@ TASKS_PER_WORKER = 50
 
 
 class HospitalOctopus:
-    def __init__(self, config):
+    def __init__(self, config, on_finish):
         self.config = config
+        self.on_finish = on_finish
         self.plan = med_build_plan(config)
         self.workers = []
         self.supervisor = None
@@ -88,6 +87,7 @@ class HospitalOctopus:
             else:
                 reason = "STOPPED BY USER"
         self.outcome = reason
+        self.on_finish(self)
 
     def _med_signal_stop(self):
         self.shared["control"].value = STOPPED
@@ -121,14 +121,3 @@ class HospitalOctopus:
     def med_restart(self):
         self.med_stop()
         self.med_start()
-
-
-if __name__ == "__main__":
-    hospitalOctopus = HospitalOctopus(med_load_config(sys.argv[1]))
-    hospitalOctopus.med_start()
-    hospitalOctopus.supervisor.join()
-    if hospitalOctopus.blocked_days:
-        print("These days cannot be staffed:", ", ".join(hospitalOctopus.blocked_days))
-    print("Outcome:", hospitalOctopus.outcome)
-    print("Found:", hospitalOctopus.med_found())
-    print(f"Time: {hospitalOctopus.elapsed:.1f} s")

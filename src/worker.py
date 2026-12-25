@@ -1,4 +1,7 @@
 from solver import med_find_schedules
+import signal
+
+from solver import med_find_schedules
 
 RUNNING, PAUSED, STOPPED = 0, 1, 2
 STARTING, WORKING, WAITING, FINISHED = 0, 1, 2, 3
@@ -45,6 +48,7 @@ def med_report(shared, worker_id, batch, limit):
 
 
 def _stethoscope_worker(worker_id, plan, tasks, limit, shared):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     shared["worker_state"][worker_id] = WORKING
     batch_size = BATCH_SIZE if limit is None else 1
     batch = []
