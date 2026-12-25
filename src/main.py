@@ -3,6 +3,7 @@ from multiprocessing import freeze_support
 
 from config import med_check_config, med_load_config
 from display import dem_show_status, med_show_schedule
+from logbook import med_show_history, med_show_run
 from octopus import HospitalOctopus
 
 HELP = """Commands:
@@ -15,6 +16,8 @@ HELP = """Commands:
   restart          start again from the beginning
   stop             stop the search, keep the results
   show N           show found schedule number N
+  history          list the last 10 runs from the log
+  history N        show what every process did in run number N
   help             show this list
   quit             end the whole application"""
 
@@ -36,37 +39,44 @@ def med_change_config(octopus, changes):
 
 
 def med_execute(octopus, command, args):
-    if command == "help":
-        print(HELP)
-    elif command == "load":
-        loaded = HospitalOctopus(med_load_config(" ".join(args)), med_on_finish)
-        if octopus:
+    match [command, *args]:
+        case ["help"]:
+            print(HELP)
+        case ["history"]:
+            med_show_history()
+        case ["history", number]:
+            med_show_run(int(number))
+        case ["load", *path] if path:
+            loaded = HospitalOctopus(med_load_config(" ".join(path)), med_on_finish)
+            if octopus:
+                octopus.med_stop()
+            print("Configuration loaded, type start")
+            return loaded
+        case _ if octopus is None:
+            raise ValueError("Load a configuration first: load config/vo1.json")
+        case ["mode", mode]:
+            return med_change_config(octopus, {"PEN_GUINE_MODE": mode.upper(), "mode_value": None})
+        case ["mode", mode, value]:
+            return med_change_config(octopus, {"PEN_GUINE_MODE": mode.upper(),
+                                               "mode_value": int(value)})
+        case ["workers", count]:
+            return med_change_config(octopus, {"workers": int(count)})
+        case ["start"]:
+            octopus.med_start()
+        case ["status"]:
+            dem_show_status(octopus)
+        case ["pause"]:
+            octopus.med_pause()
+        case ["resume"]:
+            octopus.med_resume()
+        case ["restart"]:
+            octopus.med_restart()
+        case ["stop"]:
             octopus.med_stop()
-        print("Configuration loaded, type start")
-        return loaded
-    elif octopus is None:
-        raise ValueError("Load a configuration first: load config/vo1.json")
-    elif command == "mode":
-        value = int(args[1]) if len(args) > 1 else None
-        return med_change_config(octopus, {"PEN_GUINE_MODE": args[0].upper(), "mode_value": value})
-    elif command == "workers":
-        return med_change_config(octopus, {"workers": int(args[0])})
-    elif command == "start":
-        octopus.med_start()
-    elif command == "status":
-        dem_show_status(octopus)
-    elif command == "pause":
-        octopus.med_pause()
-    elif command == "resume":
-        octopus.med_resume()
-    elif command == "restart":
-        octopus.med_restart()
-    elif command == "stop":
-        octopus.med_stop()
-    elif command == "show":
-        med_show_schedule(octopus, int(args[0]))
-    else:
-        raise ValueError(f"Unknown command: {command}, type help")
+        case ["show", number]:
+            med_show_schedule(octopus, int(number))
+        case _:
+            raise ValueError("Unknown command or wrong number of values, type help")
     return octopus
 
 
@@ -80,8 +90,6 @@ def med_main():
             if command.lower() == "quit":
                 break
             hospitalOctopus = med_execute(hospitalOctopus, command.lower(), args)
-        except IndexError:
-            print("Error: this command needs a value, type help")
         except KeyError as error:
             print(f"Error: missing key {error} in configuration")
         except (OSError, ValueError, TypeError, RuntimeError) as error:

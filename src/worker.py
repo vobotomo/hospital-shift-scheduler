@@ -1,6 +1,9 @@
-from solver import med_find_schedules
+import os
 import signal
+from multiprocessing import parent_process
+from threading import Thread
 
+from logbook import med_log
 from solver import med_find_schedules
 
 RUNNING, PAUSED, STOPPED = 0, 1, 2
@@ -13,6 +16,11 @@ class StopSearch(Exception):
     pass
 
 
+def med_exit_with_parent():
+    parent_process().join()
+    os._exit(1)
+
+
 def med_take_task(shared, task_count):
     with shared["next_task"].get_lock():
         index = shared["next_task"].value
@@ -22,11 +30,13 @@ def med_take_task(shared, task_count):
         return index
 
 
-def med_checkpoint(shared, worker_id):
+def med_checkpoint(shared, worker_id, name):
     while shared["control"].value == PAUSED:
         shared["worker_state"][worker_id] = WAITING
+        med_log(shared["log_folder"], name, "PAUSED")
         shared["resume_event"].wait()
         shared["worker_state"][worker_id] = WORKING
+        med_log(shared["log_folder"], name, "RESUMED")
     if shared["control"].value == STOPPED:
         raise StopSearch
 
@@ -47,21 +57,37 @@ def med_report(shared, worker_id, batch, limit):
     batch.clear()
 
 
-def _stethoscope_worker(worker_id, plan, tasks, limit, shared):
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    shared["worker_state"][worker_id] = WORKING
+def med_run_tasks(worker_id, name, plan, tasks, limit, shared):
     batch_size = BATCH_SIZE if limit is None else 1
     batch = []
     try:
         while (index := med_take_task(shared, len(tasks))) is not None:
+            found_before = shared["worker_found"][worker_id]
             shared["worker_task"][worker_id] = index + 1
+            med_log(shared["log_folder"], name, "TASK_START", f"task {index + 1}")
             for schedule in med_find_schedules(plan, tasks[index],
-                                               lambda: med_checkpoint(shared, worker_id)):
+                                               lambda: med_checkpoint(shared, worker_id, name)):
                 batch.append([team for _, team in schedule])
                 if len(batch) >= batch_size:
                     med_report(shared, worker_id, batch, limit)
             med_report(shared, worker_id, batch, limit)
             shared["worker_done"][worker_id] += 1
+            found = shared["worker_found"][worker_id] - found_before
+            med_log(shared["log_folder"], name, "TASK_DONE", f"task {index + 1}, found {found}")
     except StopSearch:
         med_report(shared, worker_id, batch, limit)
+        med_log(shared["log_folder"], name, "STOPPED", f"during task {index + 1}")
+
+
+def _stethoscope_worker(worker_id, name, plan, tasks, limit, shared):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    Thread(target=med_exit_with_parent, daemon=True).start()
+    shared["worker_state"][worker_id] = WORKING
+    med_log(shared["log_folder"], name, "START", f"PID {os.getpid()}")
+    try:
+        med_run_tasks(worker_id, name, plan, tasks, limit, shared)
+    except Exception as error:
+        med_log(shared["log_folder"], name, "ERROR", repr(error))
+        raise
     shared["worker_state"][worker_id] = FINISHED
+    med_log(shared["log_folder"], name, "FINISHED", f"found {shared['worker_found'][worker_id]}")
