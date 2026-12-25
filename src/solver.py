@@ -1,9 +1,7 @@
-import sys
 from collections import namedtuple
 from datetime import date, timedelta
-from itertools import combinations, islice
+from itertools import combinations
 
-from config import med_load_config
 from rules import WEEKDAYS, med_check_rule, med_is_allowed
 
 Slot = namedtuple("Slot", "day date weekday week shift count")
@@ -28,17 +26,33 @@ def med_build_plan(config):
     return {"slots": slots, "qualifications": qualifications, "rules": config["rules"]}
 
 
-def med_find_schedules(plan, schedule):
+def med_possible_teams(plan, schedule):
+    slot = plan["slots"][len(schedule)]
+    for team in combinations(plan["qualifications"], slot.count):
+        if med_is_allowed(plan, schedule, slot, team):
+            yield slot, team
+
+
+def med_find_schedules(plan, schedule, checkpoint=lambda: None):
+    checkpoint()
     if len(schedule) == len(plan["slots"]):
         yield list(schedule)
         return
 
-    slot = plan["slots"][len(schedule)]
-    for team in combinations(plan["qualifications"], slot.count):
-        if med_is_allowed(plan, schedule, slot, team):
-            schedule.append((slot, team))
-            yield from med_find_schedules(plan, schedule)
-            schedule.pop()
+    for assignment in med_possible_teams(plan, schedule):
+        schedule.append(assignment)
+        yield from med_find_schedules(plan, schedule, checkpoint)
+        schedule.pop()
+
+
+def med_split_work(plan, minimum):
+    tasks = [[]]
+    for _ in plan["slots"]:
+        if len(tasks) >= minimum:
+            break
+        tasks = [task + [assignment] for task in tasks
+                 for assignment in med_possible_teams(plan, task)]
+    return tasks
 
 
 def med_find_blocked_days(plan):
@@ -50,21 +64,3 @@ def med_find_blocked_days(plan):
         if next(med_find_schedules(day_plan, []), None) is None:
             blocked.append(f"{slots[0].weekday} {slots[0].date}")
     return blocked
-
-
-if __name__ == "__main__":
-    config = med_load_config(sys.argv[1])
-    plan = med_build_plan(config)
-    limit = config["mode_value"] if config["PEN_GUINE_MODE"] == "LIMIT" else None
-    blocked = med_find_blocked_days(plan)
-    if blocked:
-        print("No valid schedule, these days cannot be staffed:", ", ".join(blocked))
-    else:
-        found = 0
-        for result in islice(med_find_schedules(plan, []), limit):
-            found += 1
-            if found <= 3:
-                print(f"--- Schedule {found} ---")
-                for slot, team in result:
-                    print(slot.date, slot.weekday, slot.shift, ", ".join(team))
-        print("Found:", found)
