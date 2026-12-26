@@ -125,7 +125,7 @@ class HospitalOctopus:
         return self.supervisor is not None and self.supervisor.is_alive()
 
     def med_found(self):
-        return self.shared["nocturnalCounter"].value
+        return self.shared["nocturnalCounter"].get_obj().value
 
     def med_pause(self):
         if self.med_is_running() and self.shared["control"].value == RUNNING:
