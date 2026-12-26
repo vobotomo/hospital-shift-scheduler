@@ -1,3 +1,4 @@
+from fairness import med_unmet_preferences
 from worker import PAUSED
 
 STATE_NAMES = ("STARTING", "WORKING", "PAUSED", "FINISHED")
@@ -40,13 +41,26 @@ def dem_show_status(octopus):
 def med_show_schedule(octopus, number):
     if not 1 <= number <= len(octopus.schedules):
         raise ValueError(f"Choose a schedule from 1 to {len(octopus.schedules)}")
+    print(f"Schedule {number}")
+    med_print_schedule(octopus, octopus.schedules[number - 1])
 
+
+def med_show_best(octopus):
+    if octopus.best is None:
+        raise ValueError("No schedule has been found yet")
+    penalty, teams = octopus.best
+    unmet = sum(med_unmet_preferences(octopus.plan, slot, team)
+                for slot, team in zip(octopus.plan["slots"], teams))
+    print(f"Fairest of {octopus.med_found():,} found schedules, penalty {penalty} "
+          f"(shift difference {penalty - unmet}, unmet preferences {unmet})")
+    med_print_schedule(octopus, teams)
+
+
+def med_print_schedule(octopus, teams):
     slots = octopus.plan["slots"]
-    teams = octopus.schedules[number - 1]
     shifts = [shift["name"] for shift in octopus.config["shifts"]]
     width = max(len(", ".join(team)) for team in teams) + 3
 
-    print(f"Schedule {number}")
     print(f"{'Date':<16}" + "".join(f"{shift:<{width}}" for shift in shifts))
     for i in range(0, len(slots), len(shifts)):
         row = "".join(f"{', '.join(team):<{width}}" for team in teams[i:i + len(shifts)])

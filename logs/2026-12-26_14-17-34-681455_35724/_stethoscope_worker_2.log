@@ -1,0 +1,4 @@
+2026-12-26T14:17:34.900 | _stethoscope_worker_2 | START | PID 9072
+2026-12-26T14:17:34.902 | _stethoscope_worker_2 | TASK_START | task 2
+2026-12-26T14:17:34.903 | _stethoscope_worker_2 | STOPPED | during task 2
+2026-12-26T14:17:34.904 | _stethoscope_worker_2 | FINISHED | found 0

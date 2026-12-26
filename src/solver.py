@@ -2,6 +2,7 @@ from collections import namedtuple
 from datetime import date, timedelta
 from itertools import combinations
 
+from fairness import med_fairest_first
 from rules import WEEKDAYS, med_check_rule, med_is_allowed
 
 Slot = namedtuple("Slot", "day date weekday week shift count")
@@ -28,7 +29,8 @@ def med_build_plan(config):
 
 def med_possible_teams(plan, schedule):
     slot = plan["slots"][len(schedule)]
-    for team in combinations(plan["qualifications"], slot.count):
+    teams = combinations(plan["qualifications"], slot.count)
+    for team in med_fairest_first(plan, schedule, slot, teams):
         if med_is_allowed(plan, schedule, slot, team):
             yield slot, team
 

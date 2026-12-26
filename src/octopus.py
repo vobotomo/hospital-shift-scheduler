@@ -20,6 +20,7 @@ class HospitalOctopus:
         self.workers = []
         self.supervisor = None
         self.schedules = []
+        self.best = None
         self.elapsed = 0
         self.outcome = "NOT STARTED"
 
@@ -27,6 +28,7 @@ class HospitalOctopus:
         if self.med_is_running():
             raise RuntimeError("The search is already running")
         self.schedules = []
+        self.best = None
         self.elapsed = 0
         self.blocked_days = med_find_blocked_days(self.plan)
         count = self.config["workers"]
@@ -40,6 +42,7 @@ class HospitalOctopus:
         self.shared = {
             "next_task": Value("Q", 0),                     # lock: every task is taken once
             "nocturnalCounter": Value("Q", 0),              # lock: no found schedule is lost
+            "best_penalty": Value("Q", 2 ** 63),            # lock: only a fairer schedule is sent
             "control": Value("i", RUNNING, lock=False),     # RUNNING, PAUSED or STOPPED
             "resume_event": Event(),                        # paused workers sleep here
             "results": Queue(),                             # found schedules for the main process
@@ -67,7 +70,11 @@ class HospitalOctopus:
         while True:
             alive = any(worker.is_alive() for worker in self.workers)
             try:
-                self.schedules.extend(self.shared["results"].get(timeout=0.1))
+                kind, data = self.shared["results"].get(timeout=0.1)
+                if kind == "SAVE":
+                    self.schedules.extend(data)
+                elif self.best is None or data[0] < self.best[0]:
+                    self.best = data
             except Empty:
                 if not alive:
                     break

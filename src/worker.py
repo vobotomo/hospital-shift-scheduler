@@ -3,6 +3,7 @@ import signal
 from multiprocessing import parent_process
 from threading import Thread
 
+from fairness import med_penalty
 from logbook import med_log
 from solver import med_find_schedules
 
@@ -41,7 +42,18 @@ def med_checkpoint(shared, worker_id, name):
         raise StopSearch
 
 
-def med_report(shared, worker_id, batch, limit):
+def med_report_best(shared, plan, batch):
+    if not batch:
+        return
+    penalty, teams = min((med_penalty(plan, teams), teams) for teams in batch)
+    with shared["best_penalty"].get_lock():
+        if penalty >= shared["best_penalty"].value:
+            return
+        shared["best_penalty"].value = penalty
+    shared["results"].put(("BEST", (penalty, teams)))
+
+
+def med_report(shared, worker_id, plan, batch, limit):
     counter = shared["nocturnalCounter"]
     with counter.get_lock():
         before = counter.value
@@ -51,7 +63,8 @@ def med_report(shared, worker_id, batch, limit):
     shared["worker_found"][worker_id] += accepted
     to_save = batch[:min(accepted, max(0, MAX_SAVED - before))]
     if to_save:
-        shared["results"].put(to_save)
+        shared["results"].put(("SAVE", to_save))
+    med_report_best(shared, plan, batch[:accepted])
     if limit is not None and before + accepted >= limit:
         shared["control"].value = STOPPED
     batch.clear()
@@ -69,13 +82,13 @@ def med_run_tasks(worker_id, name, plan, tasks, limit, shared):
                                                lambda: med_checkpoint(shared, worker_id, name)):
                 batch.append([team for _, team in schedule])
                 if len(batch) >= batch_size:
-                    med_report(shared, worker_id, batch, limit)
-            med_report(shared, worker_id, batch, limit)
+                    med_report(shared, worker_id, plan, batch, limit)
+            med_report(shared, worker_id, plan, batch, limit)
             shared["worker_done"][worker_id] += 1
             found = shared["worker_found"][worker_id] - found_before
             med_log(shared["log_folder"], name, "TASK_DONE", f"task {index + 1}, found {found}")
     except StopSearch:
-        med_report(shared, worker_id, batch, limit)
+        med_report(shared, worker_id, plan, batch, limit)
         med_log(shared["log_folder"], name, "STOPPED", f"during task {index + 1}")
 
 

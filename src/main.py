@@ -2,7 +2,7 @@ import sys
 from multiprocessing import freeze_support
 
 from config import med_check_config, med_load_config
-from display import dem_show_status, med_show_schedule
+from display import dem_show_status, med_show_best, med_show_schedule
 from logbook import med_show_history, med_show_run
 from octopus import HospitalOctopus
 
@@ -16,6 +16,7 @@ HELP = """Commands:
   restart          start again from the beginning
   stop             stop the search, keep the results
   show N           show found schedule number N
+  best             show the fairest schedule found so far
   history          list the last 10 runs from the log
   history N        show what every process did in run number N
   help             show this list
@@ -75,6 +76,8 @@ def med_execute(octopus, command, args):
             octopus.med_stop()
         case ["show", number]:
             med_show_schedule(octopus, int(number))
+        case ["best"]:
+            med_show_best(octopus)
         case _:
             raise ValueError("Unknown command or wrong number of values, type help")
     return octopus
