@@ -1,0 +1,24 @@
+{
+  "PEN_GUINE_MODE": "ALL",
+  "mode_value": null,
+  "workers": 4,
+  "start_date": "2027-01-04",
+  "days": 7,
+  "shifts": [
+    {"name": "day", "doctors": 2},
+    {"name": "night", "doctors": 2}
+  ],
+  "doctors": [
+    {"name": "Adam", "qualifications": []},
+    {"name": "Barbora", "qualifications": []},
+    {"name": "Cyril", "qualifications": []},
+    {"name": "David", "qualifications": []},
+    {"name": "Eva", "qualifications": []},
+    {"name": "Filip", "qualifications": []}
+  ],
+  "rules": [
+    {"type": "max_shifts", "per": "day", "value": 1},
+    {"type": "unavailable", "doctors": ["Adam", "Barbora", "Cyril"], "weekdays": ["Fri"]},
+    {"type": "unavailable", "doctors": ["David"], "weekdays": ["Fri"]}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "PEN_GUINE_MODE": "LIMIT",
+  "mode_value": 10,
+  "workers": 4,
+  "start_date": "2027-01-04",
+  "days": 7,
+  "shifts": [
+    {"name": "day", "doctors": 2},
+    {"name": "night", "doctors": 2}
+  ],
+  "doctors": [
+    {"name": "Adam", "qualifications": ["surgery"]},
+    {"name": "Barbora", "qualifications": ["surgery"]},
+    {"name": "Cyril", "qualifications": ["surgery"]},
+    {"name": "David", "qualifications": []},
+    {"name": "Eva", "qualifications": []},
+    {"name": "Filip", "qualifications": []},
+    {"name": "Gabriela", "qualifications": ["surgery", "intensive_care"]},
+    {"name": "Hana", "qualifications": ["anesthesiology"]}
+  ],
+  "rules": [
+    {"type": "max_shifts", "per": "day", "value": 1},
+    {"type": "qualification", "qualification": "surgery", "value": 1},
+    {"type": "only_with", "doctors": ["David"], "partners": ["Adam", "Gabriela"]},
+    {"type": "forbidden_together", "doctors": ["Barbora", "Cyril"]},
+    {"type": "unavailable", "doctors": ["Eva"], "weekdays": ["Tue", "Thu"]},
+    {"type": "unavailable", "doctors": ["Filip"], "weekdays": ["Sat", "Sun"]},
+    {"type": "forbidden_sequence", "doctors": ["Gabriela"], "first": "night", "then": "night"},
+    {"type": "unavailable", "doctors": ["Hana"], "shifts": ["night"]}
+  ]
+}

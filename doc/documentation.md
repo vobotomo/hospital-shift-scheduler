@@ -8,7 +8,7 @@ Dokumentace školního projektu
 | Autor | Tomáš Voborný, třída C4a |
 | Kontakt | vobornyt@gmail.com |
 | Škola | Střední průmyslová škola elektrotechnická, Praha 2, Ječná 30 |
-| Datum vypracování | 26. 12. 2026 |
+| Datum vypracování | 27. 12. 2026 |
 | Verze | 1.0.0 |
 
 Tento software vznikl jako školní projekt.
@@ -421,6 +421,8 @@ U každého pravidla lze přidat nepovinné položky, které určují, kdy a pro
 
 ## 7. Instalace a spuštění
 
+### 7.1 Spuštění ze zdrojového kódu
+
 Aplikace potřebuje Python 3.10 nebo novější. Další knihovny se neinstalují.
 
 1. Stáhněte repozitář a otevřete terminál v jeho kořenové složce.
@@ -432,6 +434,18 @@ python src/main.py config/vo1.json
 ```
 
 Cesta ke konfiguraci je nepovinná, soubor lze načíst i později příkazem `load`. Aplikace se spouští z kořenové složky, protože složka `logs` a cesty ke konfiguracím se vztahují k aktuální složce.
+
+### 7.2 Samostatná aplikace pro Windows
+
+Aplikaci lze zabalit do složky s `.exe`, která nepotřebuje nainstalovaný Python. Příkazy se zadávají v PowerShellu v kořenové složce projektu:
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --name HospitalShiftScheduler --distpath bin src/main.py
+Copy-Item -Recurse config bin\HospitalShiftScheduler\
+```
+
+Aplikace se spouští souborem `bin\HospitalShiftScheduler\HospitalShiftScheduler.exe`. Složka `_internal` musí zůstat vedle něj. Konfigurace se načte příkazem `load config/vo1.json`.
 
 ## 8. Ovládání
 
@@ -565,7 +579,7 @@ Výsledek: všech 21 testů prošlo.
 | O4V | `config/o4v.json` | 1 rozpis, 6 trestných bodů |
 | R5X | `config/r5x.json` | Rozpis neexistuje, nelze obsadit pátek 8. 1. 2027 |
 
-U O4V je 6 bodů nejlepší možný výsledek. Za čtyři týdny je potřeba 132 služeb a David smí mít nejvýše 8. Na zbylých devět lékařů připadá 124 služeb, takže alespoň jeden jich musí mít 14 a rozdíl nemůže být menší než 6.
+U O4V je 6 bodů nejlepší možný výsledek. Za čtyři týdny je potřeba 132 služeb a David smí mít nejvýše 8. Na zbylých devět lékařů připadá alespoň 124 služeb, takže někdo z nich jich musí mít nejméně 14 a rozdíl nemůže být menší než 6.
 
 ### 11.4 Zrychlení
 
@@ -591,7 +605,7 @@ Průměr dvou měření na počítači se 2 jádry (Linux, Python 3.13). Zrychle
 | N1 | splněno | Měření v kapitole 11.4 |
 | N2 | splněno | `test_tasks_do_not_overlap`, `test_same_result_for_any_number_of_workers` |
 | N3 | splněno | Všech pět ukázek řeší stejný kód, liší se jen konfigurací |
-| N4 | částečně | Spuštění z terminálu ověřeno, na školním PC zatím ne |
+| N4 | částečně | Spuštění z terminálu i jako `.exe` ověřeno, na školním PC zatím ne |
 | N5 | splněno | `test_two_searches_at_once` |
 
 ## 12. Závislosti a rozhraní
@@ -599,11 +613,13 @@ Průměr dvou měření na počítači se 2 jádry (Linux, Python 3.13). Zrychle
 | Závislost | Verze | Použití |
 |---|---|---|
 | Python | 3.10 nebo novější, ověřeno na 3.13 a 3.14 | Běh aplikace |
+| PyInstaller | DOPLNIT | Jen pro vytvoření `.exe`, k běhu ze zdrojového kódu není potřeba |
 
-Aplikace používá jen standardní knihovnu Pythonu, žádné knihovny třetích stran ani externí služby. Nepoužívá databázi ani síťovou komunikaci. Procesy spolu komunikují jen v rámci jednoho počítače prostřednictvím modulu `multiprocessing`.
+Samotná aplikace používá jen standardní knihovnu Pythonu, žádné knihovny třetích stran ani externí služby. Nepoužívá databázi ani síťovou komunikaci. Procesy spolu komunikují jen v rámci jednoho počítače prostřednictvím modulu `multiprocessing`.
 
 - Dokumentace `multiprocessing`: https://docs.python.org/3/library/multiprocessing.html
 - Formát JSON: https://www.rfc-editor.org/rfc/rfc8259
+- PyInstaller: https://pyinstaller.org
 
 Vstupem jsou konfigurační soubory JSON (kapitola 6). Aplikace zapisuje jen textové záznamy (kapitola 9), rozpisy zobrazuje v terminálu a do souboru je neexportuje.
 
@@ -612,6 +628,7 @@ Vstupem jsou konfigurační soubory JSON (kapitola 6). Aplikace zapisuje jen tex
 - Autorem projektu je Tomáš Voborný. Při návrhu, psaní kódu, testů a dokumentace byl použit nástroj AI Claude (Anthropic).
 - Projekt slouží ke školnímu hodnocení a není vydán pod veřejnou licencí. Další šíření nebo použití je možné jen se souhlasem autora, pokud zákon nebo školní pravidla nestanoví jinak.
 - Python je dostupný pod licencí Python Software Foundation License.
+- PyInstaller je dostupný pod licencí GPL 2.0 s výjimkou, která dovoluje šířit vytvořené aplikace pod vlastní licencí.
 - Jména lékařů v příkladech jsou smyšlená. Při zadání skutečných osob obsahuje konfigurace i složka `logs` osobní údaje a je nutné s nimi tak zacházet.
 - Aplikace není určena pro skutečný provoz nemocnice.
 
@@ -625,7 +642,7 @@ Aplikace hlídá jen pravidla, která uživatel zadá. Bez příslušného pravi
 
 | Verze | Datum | Obsah |
 |---|---|---|
-| 1.0.0 | 26. 12. 2026 | První úplná verze: paralelní hledání, tři režimy, interaktivní ovládání, záznam činnosti, hodnocení spravedlnosti, testy |
+| 1.0.0 | 27. 12. 2026 | První úplná verze: paralelní hledání, tři režimy, interaktivní ovládání, záznam činnosti, hodnocení spravedlnosti, testy, samostatná aplikace pro Windows |
 
 Podrobná historie změn je v repozitáři Git.
 
