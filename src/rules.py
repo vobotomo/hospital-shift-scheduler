@@ -18,47 +18,78 @@ def med_same_period(rule, a, b):
 
 
 def med_count_shifts(rule, schedule, slot, doctor):
-    return sum(1 for s, team in schedule
-               if doctor in team and med_same_period(rule, s, slot) and med_applies(rule, s))
+    count = 0
+    for s, team in schedule:
+        if doctor in team and med_same_period(rule, s, slot) and med_applies(rule, s):
+            count += 1
+    return count
 
 
 def med_unavailable(rule, plan, schedule, slot, team):
-    return not any(doctor in team for doctor in rule["doctors"])
+    for doctor in rule["doctors"]:
+        if doctor in team:
+            return False
+    return True
 
 
 def med_max_shifts(rule, plan, schedule, slot, team):
-    return all(med_count_shifts(rule, schedule, slot, doctor) < rule["value"]
-               for doctor in team if doctor in rule.get("doctors", team))
+    for doctor in team:
+        if doctor in rule.get("doctors", team):
+            if med_count_shifts(rule, schedule, slot, doctor) >= rule["value"]:
+                return False
+    return True
 
 
 def med_min_shifts(rule, plan, schedule, slot, team):
-    remaining = sum(1 for s in plan["slots"][len(schedule) + 1:]
-                    if med_same_period(rule, s, slot) and med_applies(rule, s))
-    return all(med_count_shifts(rule, schedule, slot, doctor) + (doctor in team) + remaining
-               >= rule["value"] for doctor in rule["doctors"])
+    remaining = 0
+    for s in plan["slots"][len(schedule) + 1:]:
+        if med_same_period(rule, s, slot) and med_applies(rule, s):
+            remaining += 1
+
+    for doctor in rule["doctors"]:
+        possible = med_count_shifts(rule, schedule, slot, doctor) + remaining
+        if doctor in team:
+            possible += 1
+        if possible < rule["value"]:
+            return False
+    return True
 
 
 def med_forbidden_sequence(rule, plan, schedule, slot, team):
     if slot.shift != rule["then"]:
         return True
-    return not any(s.day == slot.day - 1 and s.shift == rule["first"] and doctor in previous
-                   for s, previous in schedule
-                   for doctor in team if doctor in rule.get("doctors", team))
+    for s, previous_team in schedule:
+        if s.day == slot.day - 1 and s.shift == rule["first"]:
+            for doctor in team:
+                if doctor in previous_team and doctor in rule.get("doctors", team):
+                    return False
+    return True
 
 
 def med_qualification(rule, plan, schedule, slot, team):
-    qualified = sum(1 for doctor in team
-                    if rule["qualification"] in plan["qualifications"][doctor])
+    qualified = 0
+    for doctor in team:
+        if rule["qualification"] in plan["qualifications"][doctor]:
+            qualified += 1
     return qualified >= rule["value"]
 
 
 def med_forbidden_together(rule, plan, schedule, slot, team):
-    return sum(1 for doctor in rule["doctors"] if doctor in team) <= 1
+    present = 0
+    for doctor in rule["doctors"]:
+        if doctor in team:
+            present += 1
+    return present <= 1
 
 
 def med_only_with(rule, plan, schedule, slot, team):
-    return (not any(doctor in team for doctor in rule["doctors"])
-            or any(partner in team for partner in rule["partners"]))
+    for partner in rule["partners"]:
+        if partner in team:
+            return True
+    for doctor in rule["doctors"]:
+        if doctor in team:
+            return False
+    return True
 
 
 def med_max_consecutive_days(rule, plan, schedule, slot, team):
@@ -109,5 +140,9 @@ def med_check_rule(rule, names, shifts):
 
 
 def med_is_allowed(plan, schedule, slot, team):
-    return all(RULES[rule["type"]][0](rule, plan, schedule, slot, team)
-               for rule in plan["rules"] if med_applies(rule, slot))
+    for rule in plan["rules"]:
+        if med_applies(rule, slot):
+            check = RULES[rule["type"]][0]
+            if not check(rule, plan, schedule, slot, team):
+                return False
+    return True
