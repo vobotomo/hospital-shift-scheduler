@@ -132,7 +132,11 @@ def med_check_rule(rule, names, shifts):
     if rule.get("per", "day") not in ("day", "week", "period"):
         raise ValueError(f"per must be day, week or period: {rule}")
 
-    used_shifts = rule.get("shifts", []) + [rule[key] for key in ("first", "then") if key in rule]
+    used_shifts = list(rule.get("shifts", []))
+    if "first" in rule:
+        used_shifts.append(rule["first"])
+    if "then" in rule:
+        used_shifts.append(rule["then"])
     if (set(rule.get("doctors", []) + rule.get("partners", [])) - set(names)
             or set(rule.get("weekdays", [])) - set(WEEKDAYS)
             or set(used_shifts) - set(shifts)):
