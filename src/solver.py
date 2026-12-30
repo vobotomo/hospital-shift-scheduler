@@ -52,8 +52,11 @@ def med_split_work(plan, minimum):
     for _ in plan["slots"]:
         if len(tasks) >= minimum:
             break
-        tasks = [task + [assignment] for task in tasks
-                 for assignment in med_possible_teams(plan, task)]
+        longer_tasks = []
+        for task in tasks:
+            for assignment in med_possible_teams(plan, task):
+                longer_tasks.append(task + [assignment])
+        tasks = longer_tasks
     return tasks
 
 
