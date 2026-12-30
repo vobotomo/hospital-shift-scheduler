@@ -61,11 +61,21 @@ def med_split_work(plan, minimum):
 
 
 def med_find_blocked_days(plan):
-    rules = [rule for rule in plan["rules"] if rule["type"] != "min_shifts"]
+    rules = []
+    for rule in plan["rules"]:
+        if rule["type"] != "min_shifts":
+            rules.append(rule)
+
+    slots_by_day = {}
+    for slot in plan["slots"]:
+        if slot.day not in slots_by_day:
+            slots_by_day[slot.day] = []
+        slots_by_day[slot.day].append(slot)
+
     blocked = []
-    for day in sorted({slot.day for slot in plan["slots"]}):
-        slots = [slot for slot in plan["slots"] if slot.day == day]
-        day_plan = {**plan, "slots": slots, "rules": rules}
-        if next(med_find_schedules(day_plan, []), None) is None:
+    for slots in slots_by_day.values():
+        day_plan = {"slots": slots, "qualifications": plan["qualifications"], "rules": rules}
+        first_schedule = next(med_find_schedules(day_plan, []), None)
+        if first_schedule is None:
             blocked.append(f"{slots[0].weekday} {slots[0].date}")
     return blocked
