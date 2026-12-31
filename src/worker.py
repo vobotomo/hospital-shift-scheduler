@@ -32,10 +32,10 @@ def med_take_task(shared, task_count):
 
 
 def med_checkpoint(shared, worker_id, name):
-    while shared["control"].value == PAUSED:
+    while shared["control"].value == PAUSED:    #Proč while, a ne if? Po probuzení se znovu podívá na povel. Kdybys mezitím dal znovu pause, zase usne.
         shared["worker_state"][worker_id] = WAITING
         med_log(shared["log_folder"], name, "PAUSED")
-        shared["resume_event"].wait()
+        shared["resume_event"].wait()   #nevytezuje procesor tak jak cyklus
         shared["worker_state"][worker_id] = WORKING
         med_log(shared["log_folder"], name, "RESUMED")
     if shared["control"].value == STOPPED:
@@ -52,13 +52,13 @@ def med_report_best(shared, plan, batch):
         shared["best_penalty"].value = penalty
     shared["results"].put(("BEST", (penalty, teams)))
 
-
+#nahlasi nalezene rozpisy
 def med_report(shared, worker_id, plan, batch, limit):
     counter = shared["nocturnalCounter"]
     with counter.get_lock():
         before = counter.value
         accepted = len(batch)
-        if limit is not None and before + accepted > limit:
+        if limit is not None and before + accepted > limit:         #Kdyby se tím překročil limit, vezmu jen tolik, kolik do něj chybí.
             accepted = limit - before
         counter.value += accepted
 
@@ -66,7 +66,7 @@ def med_report(shared, worker_id, plan, batch, limit):
     schedules = batch[:accepted]
     free_space = MAX_SAVED - before
     if schedules and free_space > 0:
-        shared["results"].put(("SAVE", schedules[:free_space]))
+        shared["results"].put(("SAVE", schedules[:free_space]))         #Když mám co poslat a je místo, pošlu je frontou hlavnímu procesu.
     med_report_best(shared, plan, schedules)
     if limit is not None and before + accepted >= limit:
         shared["control"].value = STOPPED
@@ -74,18 +74,30 @@ def med_report(shared, worker_id, plan, batch, limit):
 
 
 def med_run_tasks(worker_id, name, plan, tasks, limit, shared):
-    batch_size = BATCH_SIZE if limit is None else 1
+    def checkpoint():
+        med_checkpoint(shared, worker_id, name)
+
+    batch_size = BATCH_SIZE
+    if limit is not None:
+        batch_size = 1
     batch = []
     try:
-        while (index := med_take_task(shared, len(tasks))) is not None:
+        while True:
+            index = med_take_task(shared, len(tasks))
+            if index is None:
+                break
             found_before = shared["worker_found"][worker_id]
             shared["worker_task"][worker_id] = index + 1
             med_log(shared["log_folder"], name, "TASK_START", f"task {index + 1}")
-            for schedule in med_find_schedules(plan, tasks[index],
-                                               lambda: med_checkpoint(shared, worker_id, name)):
-                batch.append([team for _, team in schedule])
+
+            for schedule in med_find_schedules(plan, tasks[index], checkpoint):
+                teams = []
+                for slot, team in schedule:
+                    teams.append(team)
+                batch.append(teams)
                 if len(batch) >= batch_size:
                     med_report(shared, worker_id, plan, batch, limit)
+
             med_report(shared, worker_id, plan, batch, limit)
             shared["worker_done"][worker_id] += 1
             found = shared["worker_found"][worker_id] - found_before
