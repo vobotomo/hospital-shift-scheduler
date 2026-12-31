@@ -41,17 +41,23 @@ def med_checkpoint(shared, worker_id, name):
     if shared["control"].value == STOPPED:
         raise StopSearch
 
-
+#Zjistí, jestli je v dávce nový nejspravedlivější rozpis
 def med_report_best(shared, plan, batch):
-    if not batch:
+    best_teams = None
+    best_penalty = None
+    for teams in batch:
+        penalty = med_penalty(plan, teams)
+        if best_penalty is None or penalty < best_penalty:
+            best_penalty = penalty
+            best_teams = teams
+    if best_teams is None:
         return
-    penalty, teams = min((med_penalty(plan, teams), teams) for teams in batch)
-    with shared["best_penalty"].get_lock():
-        if penalty >= shared["best_penalty"].value:
-            return
-        shared["best_penalty"].value = penalty
-    shared["results"].put(("BEST", (penalty, teams)))
 
+    with shared["best_penalty"].get_lock():
+        if best_penalty >= shared["best_penalty"].value:
+            return
+        shared["best_penalty"].value = best_penalty
+    shared["results"].put(("BEST", (best_penalty, best_teams)))
 #nahlasi nalezene rozpisy
 def med_report(shared, worker_id, plan, batch, limit):
     counter = shared["nocturnalCounter"]
@@ -72,10 +78,10 @@ def med_report(shared, worker_id, plan, batch, limit):
         shared["control"].value = STOPPED
     batch.clear()
 
-
+#name pro log
 def med_run_tasks(worker_id, name, plan, tasks, limit, shared):
     def checkpoint():
-        med_checkpoint(shared, worker_id, name)
+        med_checkpoint(shared, worker_id, name) #callback
 
     batch_size = BATCH_SIZE
     if limit is not None:
@@ -87,31 +93,31 @@ def med_run_tasks(worker_id, name, plan, tasks, limit, shared):
             if index is None:
                 break
             found_before = shared["worker_found"][worker_id]
-            shared["worker_task"][worker_id] = index + 1
+            shared["worker_task"][worker_id] = index + 1    #Zapiš pro status, na kterém úkolu dělám.
             med_log(shared["log_folder"], name, "TASK_START", f"task {index + 1}")
 
             for schedule in med_find_schedules(plan, tasks[index], checkpoint):
                 teams = []
                 for slot, team in schedule:
-                    teams.append(team)
+                    teams.append(team)      #Z rozpisu si nech jen týmy, bez směn.
                 batch.append(teams)
                 if len(batch) >= batch_size:
-                    med_report(shared, worker_id, plan, batch, limit)
+                    med_report(shared, worker_id, plan, batch, limit)   #Plná dávka → nahlas ji. med_report ji pak vyprázdní.
 
-            med_report(shared, worker_id, plan, batch, limit)
-            shared["worker_done"][worker_id] += 1
-            found = shared["worker_found"][worker_id] - found_before
+            med_report(shared, worker_id, plan, batch, limit)   #med_report(shared, worker_id, plan, batch, limit)
+            shared["worker_done"][worker_id] += 1   #Přičti si dokončený úkol.
+            found = shared["worker_found"][worker_id] - found_before    #found = shared["worker_found"][worker_id] - found_before
             med_log(shared["log_folder"], name, "TASK_DONE", f"task {index + 1}, found {found}")
     except StopSearch:
-        med_report(shared, worker_id, plan, batch, limit)
+        med_report(shared, worker_id, plan, batch, limit)   #Nahlas, co je v dávce rozdělané, ať se to neztratí.
         med_log(shared["log_folder"], name, "STOPPED", f"during task {index + 1}")
 
-
+#Zde novy proces zacina
 def _stethoscope_worker(worker_id, name, plan, tasks, limit, shared):
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    Thread(target=med_exit_with_parent, daemon=True).start()
+    signal.signal(signal.SIGINT, signal.SIG_IGN)    #osetreni ctrl+c
+    Thread(target=med_exit_with_parent, daemon=True).start()    #hlida ukonceni pres spravce uloh
     shared["worker_state"][worker_id] = WORKING
-    med_log(shared["log_folder"], name, "START", f"PID {os.getpid()}")
+    med_log(shared["log_folder"], name, "START", f"PID {os.getpid()}")  #PID je číslo procesu ve Windows, podle něj ho najdeš ve Správci úloh.
     try:
         med_run_tasks(worker_id, name, plan, tasks, limit, shared)
     except Exception as error:
@@ -119,3 +125,5 @@ def _stethoscope_worker(worker_id, name, plan, tasks, limit, shared):
         raise
     shared["worker_state"][worker_id] = FINISHED
     med_log(shared["log_folder"], name, "FINISHED", f"found {shared['worker_found'][worker_id]}")
+
+#med_report_best med_exit_with_parent
