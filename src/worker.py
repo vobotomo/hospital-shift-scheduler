@@ -26,9 +26,9 @@ def med_take_task(shared, task_count):
     with shared["next_task"].get_lock():
         index = shared["next_task"].value
         if index >= task_count:
-            return None
-        shared["next_task"].value += 1
-        return index
+            return None             #zamek se zamkne pri return
+        shared["next_task"].value += 1      #dalsi worker dostane dalsi ukol
+        return index        #cislo ukolu, ktere si vzal
 
 
 def med_checkpoint(shared, worker_id, name):
@@ -57,14 +57,17 @@ def med_report(shared, worker_id, plan, batch, limit):
     counter = shared["nocturnalCounter"]
     with counter.get_lock():
         before = counter.value
-        accepted = len(batch) if limit is None else min(len(batch), limit - before)
+        accepted = len(batch)
+        if limit is not None and before + accepted > limit:
+            accepted = limit - before
         counter.value += accepted
 
     shared["worker_found"][worker_id] += accepted
-    to_save = batch[:min(accepted, max(0, MAX_SAVED - before))]
-    if to_save:
-        shared["results"].put(("SAVE", to_save))
-    med_report_best(shared, plan, batch[:accepted])
+    schedules = batch[:accepted]
+    free_space = MAX_SAVED - before
+    if schedules and free_space > 0:
+        shared["results"].put(("SAVE", schedules[:free_space]))
+    med_report_best(shared, plan, schedules)
     if limit is not None and before + accepted >= limit:
         shared["control"].value = STOPPED
     batch.clear()
