@@ -9,60 +9,79 @@ from solver import med_build_plan, med_find_blocked_days, med_split_work
 from worker import PAUSED, RUNNING, STOPPED, _stethoscope_worker
 
 TASKS_PER_WORKER = 50
-PROGRESS_INTERVAL = 5
+PROGRESS_INTERVAL = 5 #kazdych 5 sekund se do logu zapise prubeh
 
 
 class HospitalOctopus:
     def __init__(self, config, on_finish):
         self.config = config
-        self.on_finish = on_finish
-        self.plan = med_build_plan(config)
-        self.workers = []
-        self.supervisor = None
-        self.schedules = []
-        self.best = None
-        self.elapsed = 0
-        self.outcome = "NOT STARTED"
+        self.on_finish = on_finish  #Funkce, která se zavolá, až výpočet skončí (callback). main.py sem dá tu, co vypíše *** ALL SCHEDULES FOUND ***.
+        self.plan = med_build_plan(config)  #Připraví seznam směn a zkontroluje pravidla. Když je v nich překlep, chyba se ukáže už při load.
+        self.workers = []   #Seznam procesů, zatím žádné.
+        self.supervisor = None  #Vlákno, které bude workery hlídat. Vznikne až při start.
+        self.schedules = [] #Nalezené rozpisy, nejvýš 1000. Z nich čte příkaz show.
+        self.best = None    #Nejspravedlivější rozpis, zatím není.
+        self.elapsed = 0    #self.elapsed = 0
+        self.outcome = "NOT STARTED"    #Stav nebo výsledek. Později se změní třeba na RUNNING nebo LIMIT REACHED.
 
     def med_start(self):
         if self.med_is_running():
             raise RuntimeError("The search is already running")
-        self.schedules = []
-        self.best = None
-        self.elapsed = 0
-        self.blocked_days = med_find_blocked_days(self.plan)
-        count = self.config["workers"]
-        self.tasks = [] if self.blocked_days else med_split_work(self.plan, count * TASKS_PER_WORKER)
+        self.schedules = [] #vymaze vysledky z minula
+        self.best = None    #vymaze vysledky z minula
+        self.elapsed = 0    #vymaze vysledky z minula
+        self.blocked_days = med_find_blocked_days(self.plan)    #dny, které nejde obsadit, třeba pátek v R5X.
+        count = self.config["workers"]  #počet workerů.
+        self.tasks = [] #zatím žádné úkoly.
+        if not self.blocked_days:
+            self.tasks = med_split_work(self.plan, count * TASKS_PER_WORKER)
 
-        self.log_folder = med_new_run()
+        self.log_folder = med_new_run() #vytvoří novou složku v logs.
+        #Prázdný seznam je v Pythonu False, takže not z něj udělá True
         med_log(self.log_folder, "main", "START", f"{len(self.tasks)} tasks, configuration: "
-                + json.dumps(self.config, ensure_ascii=False))
+                + json.dumps(self.config, ensure_ascii=False))  #med_log(...): zapíše počet úkolů a celou konfiguraci. json.dumps ji převede na text, ensure_ascii=False zachová háčky a čárky.
 
         # Parallel Hippocrates Protocol
-        self.shared = {
-            "next_task": Value("Q", 0),                     # lock: every task is taken once
-            "nocturnalCounter": Value("Q", 0),              # lock: no found schedule is lost
-            "best_penalty": Value("Q", 2 ** 63),            # lock: only a fairer schedule is sent
-            "control": Value("i", RUNNING, lock=False),     # RUNNING, PAUSED or STOPPED
-            "resume_event": Event(),                        # paused workers sleep here
-            "results": Queue(),                             # found schedules for the main process
-            "log_folder": self.log_folder,                  # every process writes its own log file
-            "worker_state": Array("i", count, lock=False),  # each worker writes only its own cell
+        self.shared = { #Value = jedno sdílené číslo, Array = pole čísel. "Q" je velké kladné celé číslo, "i" obyčejné celé.
+        #2 ** 63 je obrovské číslo, takže první nalezený rozpis je vždycky lepší. lock=False = bez zámku, a proto rychlejší.
+            "next_task": Value("Q", 0),  #Který úkol je na řadě, lock ano
+            "nocturnalCounter": Value("Q", 0),  #Kolik rozpisů se našlo, lock yes
+            "best_penalty": Value("Q", 2 ** 63),  #Nejlepší body zatím, lock yes
+            "control": Value("i", RUNNING, lock=False),  # RUNNING, PAUSED or STOPPED, lock no
+            "resume_event": Event(),  #Na něm workeři spí při pauze, lock vlastni
+            "results": Queue(),  #Fronta, kterou posílají rozpisy, lock vlastni
+            "log_folder": self.log_folder,  # every process writes its own log file
+            "worker_state": Array("i", count, lock=False),  #Políčko pro každého workera, pro status, lock ne
             "worker_task": Array("Q", count, lock=False),
             "worker_done": Array("Q", count, lock=False),
             "worker_found": Array("Q", count, lock=False),
         }
-        limit = self.config["mode_value"] if self.config["PEN_GUINE_MODE"] == "LIMIT" else None
-        names = [f"_stethoscope_worker_{i + 1}" for i in range(count)]
-        self.workers = [Process(target=_stethoscope_worker, name=name, daemon=True,
-                                args=(i, name, self.plan, self.tasks, limit, self.shared))
-                        for i, name in enumerate(names)]
+        limit = None
+        if self.config["PEN_GUINE_MODE"] == "LIMIT":
+            limit = self.config["mode_value"]
+
+        self.workers = []
+        for i in range(count):
+            name = f"_stethoscope_worker_{i + 1}"
+            #připraví proces. target je funkce, kterou má spustit, args její parametry. daemon=True znamená, že se při konci hlavního programu ukončí taky.
+            worker = Process(target=_stethoscope_worker, name=name, daemon=True,
+                             args=(i, name, self.plan, self.tasks, limit, self.shared))
+            self.workers.append(worker)
+
         self.outcome = "RUNNING"
         for worker in self.workers:
-            worker.start()
+            worker.start()  #teprve tady proces opravdu začne běžet.
         self.supervisor = Thread(target=self._med_supervise, daemon=True)
-        self.supervisor.start()
-
+        self.supervisor.start() #vlákno, které sbírá výsledky a hlídá workery. Díky němu se med_start nemusí zdržovat čekáním.
+    '''Je to dozorce v hlavním programu. Hlavní vlákno čeká na tvoje příkazy a nemůže zároveň hlídat workery, proto to dělá druhé vlákno.
+    
+    Pořád dokola, zhruba desetkrát za sekundu, dělá tohle:
+    
+    Vyzvedne z fronty results nové rozpisy a uloží je.
+    Počítá čas výpočtu, pauzu vynechá.
+    Každých 5 sekund zapíše průběh do logu.
+    Zjistí, jestli některý worker nespadl.
+    V režimu TIMEOUT hlídá, jestli nevypršel čas.'''
     def _med_supervise(self):
         timeout = self.config["mode_value"] if self.config["PEN_GUINE_MODE"] == "TIMEOUT" else None
         reason = None

@@ -16,10 +16,10 @@ MAX_SAVED = 1000
 class StopSearch(Exception):
     pass
 
-
+#Běží ve vedlejším vlákně každého workera a hlídá, jestli hlavní program ještě žije. Když skončí, ukončí i workera.
 def med_exit_with_parent():
-    parent_process().join()
-    os._exit(1)
+    parent_process().join() #parent_process() vrátí rodiče. .join() znamená počkej, dokud neskončí. Vlákno tu většinu času jen spí, takže výpočet nezdržuje.
+    os._exit(1) #Sem se dostane, až když rodič skončil. Okamžitě ukončí celý proces workera i s výpočtem. 1 je kód, který znamená „neskončil normálně“, 0 by bylo v pořádku.
 
 
 def med_take_task(shared, task_count):
@@ -57,7 +57,8 @@ def med_report_best(shared, plan, batch):
         if best_penalty >= shared["best_penalty"].value:
             return
         shared["best_penalty"].value = best_penalty
-    shared["results"].put(("BEST", (best_penalty, best_teams)))
+    shared["results"].put(("BEST", (best_penalty, best_teams))) #Pošli hlavnímu procesu zprávu „nový nejlepší“ s body a rozpisem. Už mimo zámek, aby ostatní nečekali déle, než je nutné.
+
 #nahlasi nalezene rozpisy
 def med_report(shared, worker_id, plan, batch, limit):
     counter = shared["nocturnalCounter"]
@@ -126,4 +127,3 @@ def _stethoscope_worker(worker_id, name, plan, tasks, limit, shared):
     shared["worker_state"][worker_id] = FINISHED
     med_log(shared["log_folder"], name, "FINISHED", f"found {shared['worker_found'][worker_id]}")
 
-#med_report_best med_exit_with_parent
