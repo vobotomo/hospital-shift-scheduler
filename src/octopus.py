@@ -82,12 +82,23 @@ class HospitalOctopus:
     Každých 5 sekund zapíše průběh do logu.
     Zjistí, jestli některý worker nespadl.
     V režimu TIMEOUT hlídá, jestli nevypršel čas.'''
+
     def _med_supervise(self):
-        timeout = self.config["mode_value"] if self.config["PEN_GUINE_MODE"] == "TIMEOUT" else None
+        timeout = None
+        if self.config["PEN_GUINE_MODE"] == "TIMEOUT":
+            timeout = self.config["mode_value"]
         reason = None
-        last = logged = time.monotonic()
+        last = time.monotonic()
+        logged = last
         while True:
-            alive = any(worker.is_alive() for worker in self.workers)
+            alive = False
+            failed = []
+            for worker in self.workers:
+                if worker.is_alive():
+                    alive = True
+                elif worker.exitcode != 0:
+                    failed.append(worker.name)
+
             try:
                 kind, data = self.shared["results"].get(timeout=0.1)
                 if kind == "SAVE":
@@ -106,10 +117,9 @@ class HospitalOctopus:
                 self._med_log_progress()
                 logged = now
 
-            if reason is None and any(worker.exitcode for worker in self.workers):
+            if reason is None and failed:
                 reason = "WORKER FAILED, RESULT IS INCOMPLETE"
-                med_log(self.log_folder, "supervisor", "FAILURE", ", ".join(
-                    worker.name for worker in self.workers if worker.exitcode))
+                med_log(self.log_folder, "supervisor", "FAILURE", ", ".join(failed))
                 for worker in self.workers:
                     worker.terminate()
             elif reason is None and timeout is not None and self.elapsed >= timeout and alive:
@@ -117,19 +127,23 @@ class HospitalOctopus:
                 self._med_signal_stop()
 
         if reason is None:
-            if sum(self.shared["worker_done"]) == len(self.tasks):
-                reason = "ALL SCHEDULES FOUND" if self.med_found() else "NO VALID SCHEDULE EXISTS"
-            elif self.shared["control"].value != STOPPED:
-                reason = "WORKER FAILED, RESULT IS INCOMPLETE"
-            elif self.config["PEN_GUINE_MODE"] == "LIMIT" and \
-                    self.med_found() >= self.config["mode_value"]:
-                reason = "LIMIT REACHED"
-            else:
-                reason = "STOPPED BY USER"
+            reason = self._med_get_result()
         self.outcome = reason
         self._med_log_progress()
         med_log(self.log_folder, "supervisor", "END", f"{reason}, found {self.med_found()}")
         self.on_finish(self)
+
+    def _med_get_result(self):
+        if sum(self.shared["worker_done"]) == len(self.tasks):
+            if self.med_found() > 0:
+                return "ALL SCHEDULES FOUND"
+            return "NO VALID SCHEDULE EXISTS"
+        if self.shared["control"].value != STOPPED:
+            return "WORKER FAILED, RESULT IS INCOMPLETE"
+        if self.config["PEN_GUINE_MODE"] == "LIMIT":
+            if self.med_found() >= self.config["mode_value"]:
+                return "LIMIT REACHED"
+        return "STOPPED BY USER"
 
     def _med_log_progress(self):
         med_log(self.log_folder, "supervisor", "PROGRESS",
